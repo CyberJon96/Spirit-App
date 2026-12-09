@@ -1,0 +1,44 @@
+name: Verify additional dependency security updates
+on:
+  push:
+    branches: [security/verify-additional-dependency-patch-20261208]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      NPM_CONFIG_IGNORE_SCRIPTS: 'true'
+      NPM_CONFIG_FUND: 'false'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '20'
+      - name: Generate additional package-manager security updates
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm audit fix --package-lock-only --json > "$RUNNER_TEMP/npm-audit-fix.json" || test -s "$RUNNER_TEMP/npm-audit-fix.json"
+          git diff --check -- package.json package-lock.json yarn.lock
+      - name: Export dependency diff
+        shell: bash
+        run: |
+          set -euo pipefail
+          git diff --binary -- package.json package-lock.json yarn.lock > "$RUNNER_TEMP/legacy-deps.patch"
+          sha256sum package.json package-lock.json
+          gzip -n -c "$RUNNER_TEMP/legacy-deps.patch" | base64 -w 160 | sed 's/^/LEGACY_DEP_DIFF:/'
+      - name: Validate frozen npm install
+        run: npm ci --ignore-scripts --no-audit
+      - name: Run the production build
+        run: npm run build:web
+      - name: Record remaining audit counts
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm audit --json > "$RUNNER_TEMP/npm-audit.json" || test -s "$RUNNER_TEMP/npm-audit.json"
+          node -e 'const v=require(process.env.RUNNER_TEMP + "/npm-audit.json"); console.log(JSON.stringify(v.metadata?.vulnerabilities ?? v.error ?? {})); if (v.error) process.exit(1)'
