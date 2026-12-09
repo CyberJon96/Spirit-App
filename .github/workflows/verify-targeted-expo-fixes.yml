@@ -1,0 +1,73 @@
+name: Verify targeted Expo dependency security fixes
+on:
+  push:
+    branches:
+      - security/verify-targeted-expo-fixes
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 14
+    strategy:
+      fail-fast: false
+      matrix:
+        candidate: [targeted, repaired]
+    env:
+      CANDIDATE: ${{ matrix.candidate }}
+      CI: '1'
+      EXPO_NO_TELEMETRY: '1'
+      npm_config_ignore_scripts: true
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '20'
+      - name: Resolve and compare package graph
+        run: |
+          cp package-lock.json "$RUNNER_TEMP/baseline-lock.json"
+          npm audit --json > "$RUNNER_TEMP/baseline.json" || test -s "$RUNNER_TEMP/baseline.json"
+          if test "$CANDIDATE" = targeted; then
+            npm update --package-lock-only --ignore-scripts --no-audit fast-uri form-data xml2js lodash ws minimatch brace-expansion cross-spawn tar semver micromatch picomatch @xmldom/xmldom nanoid postcss js-yaml path-to-regexp send cookie ajv glob node-forge
+          else
+            npm audit fix --package-lock-only --ignore-scripts --json > "$RUNNER_TEMP/audit-fix.json" || test -s "$RUNNER_TEMP/audit-fix.json"
+            npm install --package-lock-only --ignore-scripts --no-audit
+          fi
+          npm audit --json > "$RUNNER_TEMP/candidate.json" || test -s "$RUNNER_TEMP/candidate.json"
+          node --input-type=module <<'NODE'
+          import { readFileSync } from 'node:fs'
+          import { join } from 'node:path'
+          const dir = process.env.RUNNER_TEMP
+          const load = file => JSON.parse(readFileSync(join(dir, file), 'utf8'))
+          const reports = [load('baseline.json'), load('candidate.json')]
+          const advisoryMap = data => new Map(Object.values(data.vulnerabilities).flatMap(v => v.via.filter(a => a && typeof a === 'object').map(a => [a.source, a])))
+          for (const [idx, report] of reports.entries()) {
+            if (report.error) throw new Error(JSON.stringify(report.error))
+            console.log(idx === 0 ? 'baseline' : 'candidate', JSON.stringify(report.metadata.vulnerabilities))
+            console.log('critical', JSON.stringify(Object.values(report.vulnerabilities).filter(v => v.severity === 'critical').map(v => ({ name: v.name, fixes: v.fixAvailable, advisories: v.via.filter(a => typeof a === 'object').map(a => ({ name: a.name, id: a.url, range: a.range })) }))))
+          }
+          const [before, after] = reports.map(advisoryMap)
+          const added = [...after].filter(([key]) => !before.has(key)).map(([, item]) => [item.name, item.severity, item.url])
+          console.log('new-advisories', JSON.stringify(added))
+          const old = load('baseline-lock.json').packages
+          const locked = JSON.parse(readFileSync('package-lock.json', 'utf8')).packages
+          const core = ['expo', 'expo-router', 'react', 'react-dom', 'react-native', 'react-native-web', '@expo/cli', 'metro', 'babel-preset-expo']
+          const coreChanged = core.filter(name => old['node_modules/' + name]?.version !== locked['node_modules/' + name]?.version)
+          const newExpo = Object.keys(locked).filter(path => path.endsWith('/node_modules/expo') && !old[path])
+          console.log('core-versions-changed', JSON.stringify(coreChanged))
+          console.log('new-nested-expo', JSON.stringify(newExpo))
+          if (added.length || coreChanged.length || newExpo.length || reports[1].metadata.vulnerabilities.total >= reports[0].metadata.vulnerabilities.total) process.exit(1)
+          NODE
+      - name: Export the exact candidate
+        run: |
+          git diff --binary -- package-lock.json > "$RUNNER_TEMP/dependency.patch"
+          sha256sum "$RUNNER_TEMP/dependency.patch"
+          git hash-object package-lock.json
+          gzip -n -c "$RUNNER_TEMP/dependency.patch" | base64 -w 160 | sed 's/^/SPIRIT_PATCH:/'
+      - name: Verify frozen install and production export
+        run: |
+          npm ci --ignore-scripts --no-audit
+          npm run build:web
+          test -s dist/index.html
