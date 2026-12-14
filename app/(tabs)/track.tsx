@@ -23,7 +23,7 @@ export default function TrackScreen() {
   const [targetHours] = useState(16);
 
   useEffect(() => {
-    let interval: NodeJS.Timeout;
+    let interval: ReturnType<typeof setInterval>;
     if (fastingState === 'active' && startTime) {
       interval = setInterval(() => {
         const now = new Date();

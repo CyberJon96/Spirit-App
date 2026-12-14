@@ -1,5 +1,10 @@
 import { Tabs } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import type { NativeColorValue } from 'react-native';
+
+function iconTint(color: string | number | NativeColorValue | null | undefined): string | NativeColorValue {
+  return typeof color === 'number' || color == null ? '#666' : color;
+}
 
 export default function TabLayout() {
   return (
@@ -18,7 +23,7 @@ export default function TabLayout() {
         options={{
           title: 'Home',
           tabBarIcon: ({ size, color }) => (
-            <Ionicons name="home" size={size} color={color} />
+            <Ionicons name="home" size={size} color={iconTint(color)} />
           ),
         }}
       />
@@ -27,7 +32,7 @@ export default function TabLayout() {
         options={{
           title: 'AI Sage',
           tabBarIcon: ({ size, color }) => (
-            <Ionicons name="chatbubbles" size={size} color={color} />
+            <Ionicons name="chatbubbles" size={size} color={iconTint(color)} />
           ),
         }}
       />
@@ -36,7 +41,7 @@ export default function TabLayout() {
         options={{
           title: 'Meditate',
           tabBarIcon: ({ size, color }) => (
-            <Ionicons name="leaf" size={size} color={color} />
+            <Ionicons name="leaf" size={size} color={iconTint(color)} />
           ),
         }}
       />
@@ -45,7 +50,7 @@ export default function TabLayout() {
         options={{
           title: 'Track',
           tabBarIcon: ({ size, color }) => (
-            <Ionicons name="timer" size={size} color={color} />
+            <Ionicons name="timer" size={size} color={iconTint(color)} />
           ),
         }}
       />
@@ -54,7 +59,7 @@ export default function TabLayout() {
         options={{
           title: 'Profile',
           tabBarIcon: ({ size, color }) => (
-            <Ionicons name="person" size={size} color={color} />
+            <Ionicons name="person" size={size} color={iconTint(color)} />
           ),
         }}
       />
